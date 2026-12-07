@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusBite — College Canteen Food Ordering System</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Amazon Cognito Identity SDK (used in AWS Live mode; safe fallback in Demo mode) -->
+  <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6.3.12/dist/amazon-cognito-identity.min.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="api.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">CB</div>
+      <div>
+        <h1>CampusBite Canteen</h1>
+        <p class="brand-sub">Serverless AWS Ordering System &middot; ap-south-1</p>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <span id="modeBadge" class="badge badge-demo">Local Demo Mode</span>
+      <div id="userChip" class="user-chip hidden">
+        <span id="userEmailLabel"></span>
+        <span id="userRoleBadge" class="badge badge-role">Student</span>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Toast & SNS Notification Banner -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- AUTH SECTION -->
+    <section id="authSection" class="auth-wrapper">
+      <div class="card auth-card">
+        <div class="auth-tabs">
+          <button class="tab-btn active" data-auth-tab="login" type="button">Log In</button>
+          <button class="tab-btn" data-auth-tab="signup" type="button">Sign Up (Student)</button>
+          <button class="tab-btn" data-auth-tab="confirm" type="button">Verify Email</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="loginForm" class="auth-form">
+          <h2>Sign in to CampusBite</h2>
+          <p class="muted">Powered by Amazon Cognito User Pools &amp; Role Groups</p>
+          <label>
+            Email
+            <input id="loginEmail" type="email" required placeholder="student@college.edu" />
+          </label>
+          <label>
+            Password
+            <input id="loginPassword" type="password" required placeholder="••••••••" />
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Log In</button>
+        </form>
+
+        <!-- Signup Form -->
+        <form id="signupForm" class="auth-form hidden">
+          <h2>Create Student Account</h2>
+          <p class="muted">New signups are automatically assigned to the Student Cognito group.</p>
+          <label>
+            Full Name
+            <input id="signupName" type="text" required placeholder="Aarav Sharma" />
+          </label>
+          <label>
+            College Email
+            <input id="signupEmail" type="email" required placeholder="aarav@college.edu" />
+          </label>
+          <label>
+            Password (min 8 chars, upper + lower + number)
+            <input id="signupPassword" type="password" required minlength="8" placeholder="Campus123" />
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Sign Up</button>
+        </form>
+
+        <!-- Confirm Email Form -->
+        <form id="confirmForm" class="auth-form hidden">
+          <h2>Verify Your Email</h2>
+          <p class="muted">Enter the 6-digit verification code sent by Amazon Cognito.</p>
+          <label>
+            Email
+            <input id="confirmEmail" type="email" required placeholder="aarav@college.edu" />
+          </label>
+          <label>
+            Verification Code
+            <input id="confirmCode" type="text" required placeholder="123456" />
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Confirm Account</button>
+        </form>
+
+        <!-- Demo Mode Quick Role Login -->
+        <div id="demoQuickLogin" class="demo-box">
+          <div class="demo-box-header">
+            <strong>Quick Demo Preview (No AWS Account Needed)</strong>
+            <span class="muted">Test all 3 Cognito roles locally in your browser</span>
+          </div>
+          <div class="demo-role-buttons">
+            <button class="btn btn-outline btn-sm" data-demo-role="Student" type="button">Enter as Student</button>
+            <button class="btn btn-outline btn-sm" data-demo-role="Staff" type="button">Enter as Canteen Staff</button>
+            <button class="btn btn-outline btn-sm" data-demo-role="Admin" type="button">Enter as Admin</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- APP SHELL (Authenticated) -->
+    <section id="appSection" class="hidden">
+      <!-- Navigation Tabs per Role -->
+      <nav id="roleNav" class="role-nav"></nav>
+
+      <!-- STUDENT: MENU & CART -->
+      <div id="viewStudentMenu" class="view hidden">
+        <div class="student-layout">
+          <div class="menu-pane">
+            <div class="pane-header">
+              <div>
+                <h2>Today's Canteen Menu</h2>
+                <p class="muted">Freshly prepared &middot; Order online and skip the queue</p>
+              </div>
+              <input id="menuSearch" class="search-input" type="search" placeholder="Search dishes..." />
+            </div>
+
+            <div class="filter-pills" id="categoryFilters">
+              <button class="pill active" data-category="All" type="button">All</button>
+              <button class="pill" data-category="Snacks" type="button">Snacks</button>
+              <button class="pill" data-category="Meals" type="button">Meals</button>
+              <button class="pill" data-category="Beverages" type="button">Beverages</button>
+            </div>
+
+            <div id="menuGrid" class="menu-grid"></div>
+          </div>
+
+          <aside class="cart-pane card">
+            <h3>Your Cart <span id="cartCountBadge" class="badge">0</span></h3>
+            <div id="cartItems" class="cart-items">
+              <p class="muted">Your cart is empty. Add items from the menu.</p>
+            </div>
+            <div class="cart-footer">
+              <label class="payment-select-label">
+                Payment Mode
+                <select id="paymentModeSelect">
+                  <option value="PAY_AT_COUNTER">Pay at Counter</option>
+                  <option value="SIMULATED_UPI">Simulated UPI (Test)</option>
+                </select>
+              </label>
+              <div class="cart-total-row">
+                <span>Total</span>
+                <strong id="cartTotalLabel">₹0</strong>
+              </div>
+              <button id="placeOrderBtn" class="btn btn-primary btn-block" type="button" disabled>
+                Place Order
+              </button>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- STUDENT: LIVE ORDER TRACKER -->
+      <div id="viewLiveOrder" class="view hidden">
+        <div class="card tracker-card">
+          <div class="tracker-header">
+            <div>
+              <span class="muted">Order Token</span>
+              <h2 id="trackerToken" class="token-display">#A001</h2>
+            </div>
+            <span id="trackerStatusBadge" class="status-badge status-PLACED">PLACED</span>
+          </div>
+
+          <div class="stepper" id="statusStepper">
+            <div class="step" data-step="PLACED"><span>1</span><small>Placed</small></div>
+            <div class="step" data-step="PREPARING"><span>2</span><small>Preparing</small></div>
+            <div class="step" data-step="READY"><span>3</span><small>Ready</small></div>
+            <div class="step" data-step="COMPLETED"><span>4</span><small>Completed</small></div>
+          </div>
+
+          <div id="trackerDetails" class="tracker-details"></div>
+          <p class="muted poll-note">Auto-refreshing live status every 5 seconds via GET /orders/{id}</p>
+        </div>
+      </div>
+
+      <!-- STUDENT: MY ORDERS HISTORY -->
+      <div id="viewMyOrders" class="view hidden">
+        <div class="pane-header">
+          <h2>My Orders</h2>
+          <button id="refreshMyOrdersBtn" class="btn btn-outline btn-sm" type="button">Refresh</button>
+        </div>
+        <div id="myOrdersList" class="orders-grid"></div>
+      </div>
+
+      <!-- STAFF: INCOMING ORDERS DASHBOARD -->
+      <div id="viewStaffDashboard" class="view hidden">
+        <div class="pane-header">
+          <div>
+            <h2>Canteen Kitchen Dashboard</h2>
+            <p class="muted">Auto-refreshes every 5 seconds &middot; Marking Ready notifies the student via SNS</p>
+          </div>
+          <button id="refreshStaffBtn" class="btn btn-outline btn-sm" type="button">Refresh Now</button>
+        </div>
+
+        <div class="filter-pills" id="staffStatusFilters">
+          <button class="pill active" data-staff-status="PLACED" type="button">New (Placed)</button>
+          <button class="pill" data-staff-status="PREPARING" type="button">Preparing</button>
+          <button class="pill" data-staff-status="READY" type="button">Ready for Pickup</button>
+          <button class="pill" data-staff-status="COMPLETED" type="button">Completed</button>
+          <button class="pill" data-staff-status="ALL" type="button">All Orders</button>
+        </div>
+
+        <div id="staffOrdersGrid" class="orders-grid"></div>
+      </div>
+
+      <!-- ADMIN: MENU MANAGER -->
+      <div id="viewAdminMenu" class="view hidden">
+        <div class="admin-grid">
+          <div class="card">
+            <h2 id="adminFormTitle">Add Menu Item</h2>
+            <form id="adminMenuForm" class="stack-form">
+              <input id="editItemId" type="hidden" />
+              <label>
+                Item Name
+                <input id="itemNameInput" type="text" required placeholder="Paneer Roll" />
+              </label>
+              <div class="form-row">
+                <label>
+                  Category
+                  <select id="itemCategoryInput">
+                    <option value="Snacks">Snacks</option>
+                    <option value="Meals">Meals</option>
+                    <option value="Beverages">Beverages</option>
+                  </select>
+                </label>
+                <label>
+                  Price (₹)
+                  <input id="itemPriceInput" type="number" min="1" step="1" required placeholder="60" />
+                </label>
+              </div>
+              <label class="checkbox-row">
+                <input id="itemAvailableInput" type="checkbox" checked />
+                <span>Available for ordering</span>
+              </label>
+              <label>
+                Food Photo (S3 Presigned Upload)
+                <input id="itemImageFile" type="file" accept="image/jpeg,image/png,image/webp" />
+              </label>
+              <label>
+                Or Image URL
+                <input id="itemImageUrlInput" type="url" placeholder="https://..." />
+              </label>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">Save Item</button>
+                <button id="cancelEditBtn" class="btn btn-ghost hidden" type="button">Cancel Edit</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="pane-header">
+              <h2>Current Menu Items</h2>
+              <button id="refreshAdminMenuBtn" class="btn btn-outline btn-sm" type="button">Refresh</button>
+            </div>
+            <div id="adminMenuTableWrap" class="table-wrap"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN: SALES SUMMARY -->
+      <div id="viewAdminSales" class="view hidden">
+        <div class="pane-header">
+          <div>
+            <h2>Sales &amp; Order Summary</h2>
+            <p class="muted">Live metrics computed from the DynamoDB Orders table</p>
+          </div>
+          <button id="refreshSalesBtn" class="btn btn-outline btn-sm" type="button">Refresh</button>
+        </div>
+
+        <div id="salesMetrics" class="metrics-grid"></div>
+        <div class="card">
+          <h3>Recent Orders</h3>
+          <div id="salesOrdersTableWrap" class="table-wrap"></div>
+        </div>
+      </div>
+
+      <!-- SIMULATED SNS LOG (Demo mode only) -->
+      <section id="snsLogPanel" class="card sns-panel hidden">
+        <div class="pane-header">
+          <div>
+            <h3>Amazon SNS Notification Log (Simulated Locally)</h3>
+            <p class="muted">Shows emails that SNS sends to Staff ("New order") and Students ("Order ready") in AWS</p>
+          </div>
+          <button id="clearSnsBtn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+        </div>
+        <div id="snsLogList" class="sns-log-list"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

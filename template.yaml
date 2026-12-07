@@ -1,0 +1,454 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  College Canteen Food Ordering System — Serverless AWS Architecture (ap-south-1).
+  Includes S3 static website + food images bucket, Cognito User Pool + role groups,
+  API Gateway REST API with Cognito Authorizer, 8 Lambda functions + PostConfirmation
+  trigger, DynamoDB tables (MenuItems, Orders + 2 GSIs), SNS email notifications,
+  least-privilege IAM policies, and CloudWatch logs.
+
+Parameters:
+  StaffAlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address to subscribe to New Order alerts (SNS).
+  StudentAlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address to subscribe to Order Ready alerts (SNS).
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    MemorySize: 256
+    CodeUri: backend/
+    Environment:
+      Variables:
+        MENU_TABLE: !Ref MenuItemsTable
+        ORDERS_TABLE: !Ref OrdersTable
+        USER_ORDERS_INDEX: UserOrdersIndex
+        STATUS_ORDERS_INDEX: StatusOrdersIndex
+        IMAGES_BUCKET: !Ref FoodImagesBucket
+        STAFF_SNS_TOPIC_ARN: !Ref StaffAlertsTopic
+        STUDENT_SNS_TOPIC_ARN: !Ref StudentAlertsTopic
+        ALLOWED_ORIGIN: "*"
+
+Resources:
+  # =========================================================================
+  # 1. Amazon S3 — Static Website Hosting & Food Images Bucket
+  # =========================================================================
+  WebsiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "canteen-web-${AWS::AccountId}-${AWS::Region}"
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  WebsiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebsiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PublicReadWebsite
+            Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${WebsiteBucket.Arn}/*"
+
+  FoodImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "canteen-images-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ["*"]
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins: ["*"]
+            MaxAge: 3000
+
+  FoodImagesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FoodImagesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PublicReadMenuImages
+            Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${FoodImagesBucket.Arn}/menu-images/*"
+
+  # =========================================================================
+  # 2. Amazon DynamoDB — MenuItems & Orders Tables
+  # =========================================================================
+  MenuItemsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: MenuItems
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: itemId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: itemId
+          KeyType: HASH
+
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: Orders
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: UserOrdersIndex
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: StatusOrdersIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # =========================================================================
+  # 3. Amazon SNS — Staff & Student Email Alert Topics
+  # =========================================================================
+  StaffAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: canteen-staff-new-orders
+
+  StudentAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: canteen-student-order-ready
+
+  StaffEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasStaffEmail
+    Properties:
+      TopicArn: !Ref StaffAlertsTopic
+      Protocol: email
+      Endpoint: !Ref StaffAlertEmail
+
+  StudentEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasStudentEmail
+    Properties:
+      TopicArn: !Ref StudentAlertsTopic
+      Protocol: email
+      Endpoint: !Ref StudentAlertEmail
+
+  # =========================================================================
+  # 4. Amazon Cognito — User Pool, App Client, Role Groups & Auto-Student Trigger
+  # =========================================================================
+  PostConfirmationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-post-confirmation
+      Handler: post_confirmation.lambda_handler
+      Environment:
+        Variables:
+          DEFAULT_GROUP: Student
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: cognito-idp:AdminAddUserToGroup
+              Resource: !Sub "arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*"
+
+  CanteenUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: CollegeCanteenUsers
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+        - Name: name
+          Required: false
+          Mutable: true
+      LambdaConfig:
+        PostConfirmation: !GetAtt PostConfirmationFunction.Arn
+
+  PostConfirmationCognitoPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref PostConfirmationFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt CanteenUserPool.Arn
+
+  CanteenUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: CollegeCanteenWebClient
+      UserPoolId: !Ref CanteenUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  StudentGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Student
+      Description: Students who browse the menu and place orders
+      UserPoolId: !Ref CanteenUserPool
+      Precedence: 3
+
+  StaffGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Staff
+      Description: Canteen staff who prepare and complete orders
+      UserPoolId: !Ref CanteenUserPool
+      Precedence: 2
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Admin
+      Description: Canteen admins who manage menu items and view sales reports
+      UserPoolId: !Ref CanteenUserPool
+      Precedence: 1
+
+  # =========================================================================
+  # 5. Amazon API Gateway — REST API with Cognito Authorizer
+  # =========================================================================
+  CanteenApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: CollegeCanteenApi
+      StageName: prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,PATCH,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt CanteenUserPool.Arn
+
+  # =========================================================================
+  # 6. AWS Lambda — Business Logic Functions (Least-Privilege IAM)
+  # =========================================================================
+  GetMenuFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-get-menu
+      Handler: get_menu.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref MenuItemsTable
+      Events:
+        GetMenu:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /menu
+            Method: GET
+
+  ManageMenuFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-manage-menu
+      Handler: manage_menu.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MenuItemsTable
+      Events:
+        CreateMenu:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /menu
+            Method: POST
+        UpdateMenu:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /menu/{id}
+            Method: PUT
+        DeleteMenu:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /menu/{id}
+            Method: DELETE
+
+  GetUploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-get-upload-url
+      Handler: get_upload_url.lambda_handler
+      Policies:
+        - S3WritePolicy:
+            BucketName: !Ref FoodImagesBucket
+      Events:
+        GetUploadUrl:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /menu/upload-url
+            Method: POST
+
+  PlaceOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-place-order
+      Handler: place_order.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref MenuItemsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt StaffAlertsTopic.TopicName
+      Events:
+        PlaceOrder:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /orders
+            Method: POST
+
+  GetMyOrdersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-get-my-orders
+      Handler: get_my_orders.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        GetMyOrders:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /orders/my
+            Method: GET
+
+  GetOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-get-order
+      Handler: get_order.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        GetOrder:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /orders/{id}
+            Method: GET
+
+  ListOrdersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-list-orders
+      Handler: list_orders.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        ListOrders:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /orders
+            Method: GET
+
+  UpdateStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: canteen-update-status
+      Handler: update_status.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt StudentAlertsTopic.TopicName
+      Events:
+        UpdateStatus:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CanteenApi
+            Path: /orders/{id}/status
+            Method: PATCH
+
+Conditions:
+  HasStaffEmail: !Not [!Equals [!Ref StaffAlertEmail, ""]]
+  HasStudentEmail: !Not [!Equals [!Ref StudentAlertEmail, ""]]
+
+Outputs:
+  WebsiteUrl:
+    Description: Static Website URL hosted on Amazon S3
+    Value: !GetAtt WebsiteBucket.WebsiteURL
+  WebsiteBucketName:
+    Description: S3 Bucket Name for uploading frontend/ files
+    Value: !Ref WebsiteBucket
+  FoodImagesBucketName:
+    Description: S3 Bucket Name for menu food images
+    Value: !Ref FoodImagesBucket
+  ApiEndpoint:
+    Description: API Gateway REST API base URL
+    Value: !Sub "https://${CanteenApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref CanteenUserPool
+  CognitoClientId:
+    Description: Cognito App Client ID
+    Value: !Ref CanteenUserPoolClient
+  StaffAlertsTopicArn:
+    Description: SNS Topic ARN for New Order alerts
+    Value: !Ref StaffAlertsTopic
+  StudentAlertsTopicArn:
+    Description: SNS Topic ARN for Order Ready alerts
+    Value: !Ref StudentAlertsTopic

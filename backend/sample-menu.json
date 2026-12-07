@@ -1,0 +1,74 @@
+[
+  {
+    "itemId": "item_samosa_01",
+    "name": "Crispy Aloo Samosa (2 pcs)",
+    "category": "Snacks",
+    "price": 30,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_vadapav_02",
+    "name": "Mumbai Vada Pav",
+    "category": "Snacks",
+    "price": 25,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_sandwich_03",
+    "name": "Grilled Cheese Sandwich",
+    "category": "Snacks",
+    "price": 55,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_dosa_04",
+    "name": "Masala Dosa with Chutney",
+    "category": "Meals",
+    "price": 65,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_thali_05",
+    "name": "Student Veg Thali",
+    "category": "Meals",
+    "price": 90,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_friedrice_06",
+    "name": "Veg Schezwan Fried Rice",
+    "category": "Meals",
+    "price": 80,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_chai_07",
+    "name": "Masala Chai",
+    "category": "Beverages",
+    "price": 15,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_coldcoffee_08",
+    "name": "Iced Cold Coffee",
+    "category": "Beverages",
+    "price": 50,
+    "isAvailable": true,
+    "imageUrl": ""
+  },
+  {
+    "itemId": "item_mango_09",
+    "name": "Fresh Mango Lassi",
+    "category": "Beverages",
+    "price": 45,
+    "isAvailable": true,
+    "imageUrl": ""
+  }
+]
