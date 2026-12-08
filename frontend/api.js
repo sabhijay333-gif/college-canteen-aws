@@ -92,30 +92,62 @@
     });
   }
 
-  function awsRequest(path, method = "GET", body = null) {
-    const session = window.CanteenAPI.getCachedSession();
-    if (!session || !session.idToken) {
-      return Promise.reject(new Error("Please sign in first."));
-    }
+  // Build the app's session object from a Cognito session (ID token claims carry the groups).
+  function buildAwsSession(cognitoSession, fallbackEmail) {
+    const idToken = cognitoSession.getIdToken().getJwtToken();
+    const claims = decodeJwtPayload(idToken);
+    const groups = claims["cognito:groups"] || ["Student"];
+    cachedAwsSession = {
+      userId: claims.sub,
+      email: claims.email || fallbackEmail,
+      groups,
+      role: primaryRole(groups),
+      idToken
+    };
+    return cachedAwsSession;
+  }
+
+  // Return a valid ID token. getSession() uses the refresh token to get new
+  // ID/access tokens once the old ones expire (default: after 1 hour).
+  function getFreshIdToken() {
+    return new Promise((resolve, reject) => {
+      const cognitoUser = getUserPool().getCurrentUser();
+      if (!cognitoUser) return reject(new Error("Please sign in first."));
+      cognitoUser.getSession((err, session) => {
+        if (err || !session || !session.isValid()) {
+          cachedAwsSession = null;
+          return reject(new Error("Your session has expired. Please log in again."));
+        }
+        resolve(buildAwsSession(session, cognitoUser.getUsername()).idToken);
+      });
+    });
+  }
+
+  async function awsRequest(path, method = "GET", body = null) {
+    const idToken = await getFreshIdToken();
     const opts = {
       method,
       headers: {
-        Authorization: session.idToken,
+        Authorization: idToken,
         "Content-Type": "application/json"
       }
     };
     if (body !== null) opts.body = JSON.stringify(body);
 
-    return fetch(CFG.API_BASE_URL.replace(/\/$/, "") + path, opts).then(async (res) => {
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || data.message || `Request failed (${res.status})`);
+    const res = await fetch(CFG.API_BASE_URL.replace(/\/$/, "") + path, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error("Not authorized (401). Please log out and log in again.");
       }
-      return data;
-    });
+      throw new Error(data.error || data.message || `Request failed (${res.status})`);
+    }
+    return data;
   }
 
   let cachedAwsSession = null;
+  // Cognito user waiting to set a permanent password (admin-created accounts).
+  let pendingNewPasswordUser = null;
 
   window.CanteenAPI = {
     isDemoMode,
@@ -142,17 +174,7 @@
             cachedAwsSession = null;
             return resolve(null);
           }
-          const idToken = session.getIdToken().getJwtToken();
-          const claims = decodeJwtPayload(idToken);
-          const groups = claims["cognito:groups"] || ["Student"];
-          cachedAwsSession = {
-            userId: claims.sub,
-            email: claims.email || cognitoUser.getUsername(),
-            groups,
-            role: primaryRole(groups),
-            idToken
-          };
-          resolve(cachedAwsSession);
+          resolve(buildAwsSession(session, cognitoUser.getUsername()));
         });
       });
     },
@@ -201,20 +223,39 @@
       return new Promise((resolve, reject) => {
         cognitoUser.authenticateUser(authDetails, {
           onSuccess(result) {
-            const idToken = result.getIdToken().getJwtToken();
-            const claims = decodeJwtPayload(idToken);
-            const groups = claims["cognito:groups"] || ["Student"];
-            cachedAwsSession = {
-              userId: claims.sub,
-              email: claims.email || email,
-              groups,
-              role: primaryRole(groups),
-              idToken
-            };
-            resolve(cachedAwsSession);
+            pendingNewPasswordUser = null;
+            resolve(buildAwsSession(result, email));
           },
           onFailure(err) {
             reject(new Error(err.message || "Cognito login failed."));
+          },
+          // Users created in the Cognito console sign in with a temporary
+          // password and must choose a permanent one first.
+          newPasswordRequired() {
+            pendingNewPasswordUser = cognitoUser;
+            const err = new Error("Please choose a new password to finish signing in.");
+            err.code = "NEW_PASSWORD_REQUIRED";
+            reject(err);
+          }
+        });
+      });
+    },
+
+    async completeNewPassword(newPassword) {
+      if (!pendingNewPasswordUser) {
+        throw new Error("No password change pending. Please log in again.");
+      }
+      const cognitoUser = pendingNewPasswordUser;
+      return new Promise((resolve, reject) => {
+        // Pass no attributes: email/email_verified can't be sent back here,
+        // and the pool has no other required attributes.
+        cognitoUser.completeNewPasswordChallenge(newPassword, {}, {
+          onSuccess(result) {
+            pendingNewPasswordUser = null;
+            resolve(buildAwsSession(result, cognitoUser.getUsername()));
+          },
+          onFailure(err) {
+            reject(new Error(err.message || "Could not set new password."));
           }
         });
       });
@@ -263,6 +304,7 @@
         return;
       }
       cachedAwsSession = null;
+      pendingNewPasswordUser = null;
       try {
         const current = getUserPool().getCurrentUser();
         if (current) current.signOut();

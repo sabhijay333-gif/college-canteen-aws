@@ -59,6 +59,21 @@
           <button class="btn btn-primary btn-block" type="submit">Log In</button>
         </form>
 
+        <!-- New Password Form (first login of console-created Staff/Admin users) -->
+        <form id="newPasswordForm" class="auth-form hidden">
+          <h2>Set a New Password</h2>
+          <p class="muted">Your account was created with a temporary password. Choose a permanent one to continue.</p>
+          <label>
+            New Password (min 8 chars, upper + lower + number)
+            <input id="newPassword" type="password" required minlength="8" autocomplete="new-password" />
+          </label>
+          <label>
+            Confirm New Password
+            <input id="newPasswordConfirm" type="password" required minlength="8" autocomplete="new-password" />
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Set Password &amp; Log In</button>
+        </form>
+
         <!-- Signup Form -->
         <form id="signupForm" class="auth-form hidden">
           <h2>Create Student Account</h2>

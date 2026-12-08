@@ -651,6 +651,7 @@
         $("loginForm").classList.toggle("hidden", target !== "login");
         $("signupForm").classList.toggle("hidden", target !== "signup");
         $("confirmForm").classList.toggle("hidden", target !== "confirm");
+        $("newPasswordForm").classList.add("hidden");
       });
     });
 
@@ -659,6 +660,32 @@
       try {
         const session = await API.signIn($("loginEmail").value.trim(), $("loginPassword").value);
         showToast(`Welcome, ${session.email}!`, "success");
+        setAuthenticatedUI(session);
+      } catch (err) {
+        if (err.code === "NEW_PASSWORD_REQUIRED") {
+          $("loginForm").classList.add("hidden");
+          $("newPasswordForm").classList.remove("hidden");
+          $("newPassword").focus();
+          showToast(err.message, "info");
+          return;
+        }
+        showToast(err.message, "error");
+      }
+    });
+
+    $("newPasswordForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pwd = $("newPassword").value;
+      if (pwd !== $("newPasswordConfirm").value) {
+        showToast("Passwords do not match.", "error");
+        return;
+      }
+      try {
+        const session = await API.completeNewPassword(pwd);
+        $("newPasswordForm").reset();
+        $("newPasswordForm").classList.add("hidden");
+        $("loginForm").classList.remove("hidden");
+        showToast(`Password set. Welcome, ${session.email}!`, "success");
         setAuthenticatedUI(session);
       } catch (err) {
         showToast(err.message, "error");
