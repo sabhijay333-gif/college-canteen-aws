@@ -2,6 +2,11 @@
 
 A complete serverless college canteen ordering application built on **9 managed AWS services** in `ap-south-1` (Mumbai), matching the project architecture and 4-week plan.
 
+## Live Deployment (`ap-south-1` Mumbai)
+
+- **Live Website (Amazon S3):** http://canteen-web-992483131342-ap-south-1.s3-website.ap-south-1.amazonaws.com
+- **API Base URL (API Gateway):** `https://wb6lv7vhdb.execute-api.ap-south-1.amazonaws.com/prod`
+
 ---
 
 ## Do You Need AWS Account Access?
@@ -18,7 +23,8 @@ A complete serverless college canteen ordering application built on **9 managed 
 ```text
 college-canteen-aws/
 ├── template.yaml               # AWS SAM / CloudFormation template (all 9 AWS services)
-├── deploy.ps1                  # 1-command build, deploy, seed, & S3 upload script
+├── deploy-cli.ps1              # 1-command AWS CLI deploy, seed, & S3 upload script
+├── deploy.ps1                  # 1-command SAM CLI build, deploy, seed, & S3 upload script
 ├── preview-local.ps1           # Zero-dependency local HTTP server for Windows PowerShell
 ├── backend/                    # Python 3.12 Lambda functions (zero external pip deps)
 │   ├── common.py               # Cognito JWT group checks, CORS headers, DynamoDB helpers
