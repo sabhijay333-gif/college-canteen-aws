@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 import boto3
+from botocore.config import Config
 
 from common import parse_body, require_role, response
 
@@ -19,7 +20,16 @@ ALLOWED_CONTENT_TYPES = {
     "image/webp": "webp",
 }
 
-s3_client = boto3.client("s3", region_name=AWS_REGION)
+# Sign URLs against the regional endpoint (bucket.s3.<region>.amazonaws.com).
+# The default global endpoint (bucket.s3.amazonaws.com) answers uploads to
+# buckets outside us-east-1 with a 307 redirect that has no CORS headers,
+# so the browser blocks the PUT with "Failed to fetch".
+s3_client = boto3.client(
+    "s3",
+    region_name=AWS_REGION,
+    endpoint_url=f"https://s3.{AWS_REGION}.amazonaws.com",
+    config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+)
 
 
 def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
