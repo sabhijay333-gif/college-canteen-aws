@@ -179,6 +179,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-post-confirmation
+      CodeUri: backend/
       Handler: post_confirmation.lambda_handler
       Environment:
         Variables:
@@ -297,6 +298,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-get-menu
+      CodeUri: backend/
       Handler: get_menu.lambda_handler
       Policies:
         - DynamoDBReadPolicy:
@@ -313,6 +315,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-manage-menu
+      CodeUri: backend/
       Handler: manage_menu.lambda_handler
       Policies:
         - DynamoDBCrudPolicy:
@@ -341,6 +344,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-get-upload-url
+      CodeUri: backend/
       Handler: get_upload_url.lambda_handler
       Policies:
         - S3WritePolicy:
@@ -357,6 +361,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-place-order
+      CodeUri: backend/
       Handler: place_order.lambda_handler
       Policies:
         - DynamoDBReadPolicy:
@@ -377,6 +382,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-get-my-orders
+      CodeUri: backend/
       Handler: get_my_orders.lambda_handler
       Policies:
         - DynamoDBReadPolicy:
@@ -393,6 +399,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-get-order
+      CodeUri: backend/
       Handler: get_order.lambda_handler
       Policies:
         - DynamoDBReadPolicy:
@@ -409,6 +416,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-list-orders
+      CodeUri: backend/
       Handler: list_orders.lambda_handler
       Policies:
         - DynamoDBReadPolicy:
@@ -425,6 +433,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: canteen-update-status
+      CodeUri: backend/
       Handler: update_status.lambda_handler
       Policies:
         - DynamoDBCrudPolicy:
