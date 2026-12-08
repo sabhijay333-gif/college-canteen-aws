@@ -370,6 +370,12 @@ Resources:
             TableName: !Ref OrdersTable
         - SNSPublishMessagePolicy:
             TopicName: !GetAtt StaffAlertsTopic.TopicName
+        # Subscribe each ordering student's email (with a filter policy) to the
+        # Order Ready topic, so "ready" emails reach only that student.
+        - Statement:
+            - Effect: Allow
+              Action: sns:Subscribe
+              Resource: !Ref StudentAlertsTopic
       Events:
         PlaceOrder:
           Type: Api
