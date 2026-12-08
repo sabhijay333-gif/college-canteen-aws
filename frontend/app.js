@@ -24,12 +24,12 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function showToast(msg, type = "info") {
+  function showToast(msg, type = "info", durationMs = 4000) {
     const el = document.createElement("div");
     el.className = `toast toast-${type}`;
     el.textContent = msg;
     $("toastContainer").appendChild(el);
-    setTimeout(() => el.remove(), 4000);
+    setTimeout(() => el.remove(), durationMs);
   }
 
   function escapeHtml(str) {
@@ -309,13 +309,20 @@
     try {
       const payloadItems = state.cart.map((c) => ({ itemId: c.itemId, qty: c.qty }));
       const paymentMode = $("paymentModeSelect").value;
-      const { order } = await API.placeOrder(payloadItems, paymentMode);
+      const { order, readyEmail } = await API.placeOrder(payloadItems, paymentMode);
 
       state.cart = [];
       saveCart();
       renderCart();
       state.activeOrderId = order.orderId;
       showToast(`Order placed! Token ${order.tokenNo}`, "success");
+      if (readyEmail === "pending_confirmation") {
+        showToast(
+          "To get an email when your order is ready, open the 'AWS Notification - Subscription Confirmation' email and click Confirm subscription.",
+          "info",
+          12000
+        );
+      }
       switchView("viewLiveOrder");
     } catch (err) {
       showToast(err.message, "error");

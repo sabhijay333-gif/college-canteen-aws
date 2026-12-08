@@ -78,12 +78,21 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
     if next_status == "READY" and STUDENT_SNS_TOPIC_ARN:
         token_no = updated.get("tokenNo", order_id)
-        student_email = updated.get("userEmail", "Student")
+        student_email = str(updated.get("userEmail") or "").strip().lower()
+        # The `email` attribute is matched against each student's subscription
+        # filter policy, so SNS delivers this only to the student who ordered
+        # (plus any unfiltered subscription, such as the deploy-time address).
+        attributes = (
+            {"email": {"DataType": "String", "StringValue": student_email}}
+            if student_email
+            else {}
+        )
         sns_client.publish(
             TopicArn=STUDENT_SNS_TOPIC_ARN,
+            MessageAttributes=attributes,
             Subject=f"Your Canteen Order {token_no} is Ready!",
             Message=(
-                f"Hello {student_email},\n\n"
+                f"Hello {student_email or 'Student'},\n\n"
                 f"Your order {token_no} (ID: {order_id}) is READY for pickup at the canteen counter!\n"
                 f"Please show token {token_no} when collecting your food.\n"
             ),

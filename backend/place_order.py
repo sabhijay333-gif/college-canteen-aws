@@ -8,16 +8,59 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
+import json
+
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 
 from common import dynamodb, parse_body, require_role, response, utc_now_iso
 
 MENU_TABLE = os.environ.get("MENU_TABLE", "MenuItems")
 ORDERS_TABLE = os.environ.get("ORDERS_TABLE", "Orders")
 STAFF_SNS_TOPIC_ARN = os.environ.get("STAFF_SNS_TOPIC_ARN", "")
+STUDENT_SNS_TOPIC_ARN = os.environ.get("STUDENT_SNS_TOPIC_ARN", "")
 VALID_PAYMENT_MODES = {"PAY_AT_COUNTER", "SIMULATED_UPI"}
 
 sns_client = boto3.client("sns")
+
+
+def _subscribe_student_to_ready_emails(email: str) -> str:
+    """Subscribe the student's email to the Order Ready topic with a filter policy.
+
+    The filter means SNS only delivers "ready" messages whose `email` message
+    attribute equals this address, so each student gets only their own alerts.
+    SNS treats a repeat subscribe with identical attributes as a no-op, so this
+    is safe to call on every order (it also covers students who signed up
+    before this feature existed).
+
+    Returns "subscribed", "pending_confirmation" or "unavailable". Never raises:
+    a notification problem must not stop the order from being placed.
+    """
+    if not STUDENT_SNS_TOPIC_ARN or not email:
+        return "unavailable"
+    try:
+        res = sns_client.subscribe(
+            TopicArn=STUDENT_SNS_TOPIC_ARN,
+            Protocol="email",
+            Endpoint=email,
+            Attributes={
+                "FilterPolicy": json.dumps({"email": [email]}),
+                "FilterPolicyScope": "MessageAttributes",
+            },
+            ReturnSubscriptionArn=False,
+        )
+    except ClientError as exc:
+        # The address may already be subscribed WITHOUT a filter (e.g. the
+        # StudentAlertEmail set at deploy time); it already receives every alert.
+        if "already exists with different attributes" in str(exc):
+            return "subscribed"
+        print(f"SNS subscribe failed for student: {exc}")
+        return "unavailable"
+    except BotoCoreError as exc:
+        print(f"SNS subscribe failed for student: {exc}")
+        return "unavailable"
+    arn = str(res.get("SubscriptionArn", ""))
+    return "pending_confirmation" if arn.lower().startswith("pending") else "subscribed"
 
 
 def _next_token_number(orders_table: Any) -> str:
@@ -93,10 +136,12 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
     now = utc_now_iso()
     token_no = _next_token_number(orders_table)
+    # Lower-cased so the SNS filter policy and the message attribute always match.
+    student_email = (user["email"] or "").strip().lower()
     order = {
         "orderId": f"ord_{uuid.uuid4().hex[:12]}",
         "userId": user["userId"],
-        "userEmail": user["email"],
+        "userEmail": student_email,
         "tokenNo": token_no,
         "items": order_items,
         "totalAmount": total_amount,
@@ -122,4 +167,6 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             ),
         )
 
-    return response(201, {"order": order})
+    ready_email = _subscribe_student_to_ready_emails(student_email)
+
+    return response(201, {"order": order, "readyEmail": ready_email})
